@@ -45,6 +45,7 @@
 <section class="section tablebox home-only"><div class="tablehead"><h2>Detalle mensual</h2><span class="muted" id="tableYear" style="font-size:12px"></span></div><div class="scroll"><table><thead><tr><th>Mes</th><th>Litros</th><th>Distribución</th></tr></thead><tbody id="rows"></tbody></table></div></section>
 <div class="note home-only" id="note">Datos incorporados desde el Excel original. Los datos se consultan desde la nube. Las ventas mensuales se actualizan desde el acceso de administrador.</div><div class="foot home-only">K124 SL · Histórico de ventas · Datos del archivo VENTAS CARBURANTE.xlsx</div></main>
 
+<dialog id="cloudLogin" style="border:0;border-radius:16px;padding:24px;max-width:90vw"><form method="dialog"><h2>Acceso K124</h2><p>Inicia sesión con tu cuenta de administrador.</p><label>Correo electrónico <input name="email" type="email" autocomplete="username" required></label><p><label>Contraseña <input name="password" type="password" autocomplete="current-password" required></label></p><button value="cancel" formnovalidate>Cancelar</button> <button value="login">Entrar</button></form></dialog>
 <script>
 let DATA={"2015":{"ENERO":130604.26,"FEBRERO":140920.77,"MARZO":177226.89,"ABRIL":184681.42,"MAYO":173131.06,"JUNIO":192777.94,"JULIO":238101.44,"AGOSTO":243128.31,"SEPTIEMBRE":181174.87,"OCTUBRE":171842.96,"NOVIEMBRE":142836.4,"DICIEMBRE":162518.03},"2016":{"ENERO":129219.94,"FEBRERO":126156.9,"MARZO":193165.02,"ABRIL":154225.86,"MAYO":166984.49,"JUNIO":198449.38,"JULIO":259068.81,"AGOSTO":254416.19,"SEPTIEMBRE":196367.32,"OCTUBRE":170443.79,"NOVIEMBRE":144678.17,"DICIEMBRE":160061.26},"2017":{"ENERO":126313.76,"FEBRERO":133291.14,"MARZO":175621.34,"ABRIL":211472.85,"MAYO":171076.43,"JUNIO":205531.41,"JULIO":255701.05,"AGOSTO":261390.86,"SEPTIEMBRE":195448.03,"OCTUBRE":183097.15,"NOVIEMBRE":153157.01,"DICIEMBRE":171996.88},"2018":{"ENERO":134621.88,"FEBRERO":128939.69,"MARZO":197477.44,"ABRIL":186419.42,"MAYO":181312.21,"JUNIO":210090.31,"JULIO":263501.92,"AGOSTO":280928.33,"SEPTIEMBRE":201365.35,"OCTUBRE":183076.44,"NOVIEMBRE":166215.53,"DICIEMBRE":169715.08},"2019":{"ENERO":141641.68,"FEBRERO":152309.18,"MARZO":189681.3,"ABRIL":210326.9,"MAYO":186725.27,"JUNIO":219441.24,"JULIO":269795.25,"AGOSTO":282699.02,"SEPTIEMBRE":196522.79,"OCTUBRE":195124.67,"NOVIEMBRE":168716.41,"DICIEMBRE":177737.37},"2020":{"ENERO":151107.03,"FEBRERO":162811.48,"MARZO":83308.63,"ABRIL":16427.56,"MAYO":27786.5,"JUNIO":97258.26,"JULIO":238265.93,"AGOSTO":239782.04,"SEPTIEMBRE":169791.61,"OCTUBRE":128719.25,"NOVIEMBRE":83272.35,"DICIEMBRE":90360.61},"2021":{"ENERO":53423.77,"FEBRERO":64750.64,"MARZO":101608.05,"ABRIL":88240.31,"MAYO":161751.47,"JUNIO":210317.43,"JULIO":257620.05,"AGOSTO":270266.56,"SEPTIEMBRE":203101.48,"OCTUBRE":194405.24,"NOVIEMBRE":155394.3,"DICIEMBRE":177674.82},"2022":{"ENERO":132611.71,"FEBRERO":141042.65,"MARZO":136174.99,"ABRIL":196005,"MAYO":168759.43,"JUNIO":190492.02,"JULIO":249558.81,"AGOSTO":251003.76,"SEPTIEMBRE":191338.83,"OCTUBRE":172663.96,"NOVIEMBRE":146303.19,"DICIEMBRE":174286.96},"2023":{"ENERO":131731.73,"FEBRERO":136839.2,"MARZO":173770.1,"ABRIL":204167.53,"MAYO":163994.5,"JUNIO":214318.52,"JULIO":255712.44,"AGOSTO":243087.7,"SEPTIEMBRE":184547.84,"OCTUBRE":181861.1,"NOVIEMBRE":151492.24,"DICIEMBRE":168150.24},"2024":{"ENERO":132899.45,"FEBRERO":131960.8,"MARZO":187915.25,"ABRIL":160217.04,"MAYO":171938.23,"JUNIO":198134.94,"JULIO":234880.14,"AGOSTO":245712.54,"SEPTIEMBRE":175222.62,"OCTUBRE":167203.55,"NOVIEMBRE":165592.73,"DICIEMBRE":171549.35},"2025":{"ENERO":137109.63,"FEBRERO":142286.57,"MARZO":156849,"ABRIL":203239.29,"MAYO":178270.95,"JUNIO":214112.34,"JULIO":248389.28,"AGOSTO":251901.52,"SEPTIEMBRE":203037.42,"OCTUBRE":188527,"NOVIEMBRE":175423.36,"DICIEMBRE":176460.67},"2026":{"ENERO":137779.61,"FEBRERO":149816.19,"MARZO":182771.77,"ABRIL":188068.68,"MAYO":184812.36,"JUNIO":233011.97,"JULIO":257761.13,"AGOSTO":250662.74,"SEPTIEMBRE":193870.6,"OCTUBRE":192203.73,"NOVIEMBRE":4417,"DICIEMBRE":null}};
 const MONTHS=["ENERO","FEBRERO","MARZO","ABRIL","MAYO","JUNIO","JULIO","AGOSTO","SEPTIEMBRE","OCTUBRE","NOVIEMBRE","DICIEMBRE"];
@@ -52,9 +53,31 @@ const MONTHS=["ENERO","FEBRERO","MARZO","ABRIL","MAYO","JUNIO","JULIO","AGOSTO",
 
 const SUPABASE_URL='https://nkbmgtffoxwyfbeznver.supabase.co';
 const SUPABASE_KEY='sb_publishable_8uTKDFTAGjEDxghIYDG5ng_OT8L26R_';
+let cloudClientPromise;
+async function cloudHeaders(interactive=false){
+ if(!cloudClientPromise)cloudClientPromise=import('https://esm.sh/@supabase/supabase-js@2').then(({createClient})=>createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true}}));
+ const client=await cloudClientPromise;
+ let {data:{session}}=await client.auth.getSession();
+ if(!session&&interactive){
+  const dialog=document.getElementById('cloudLogin');
+  const credentials=await new Promise(resolve=>{
+   const form=dialog.querySelector('form');
+   form.reset();
+   dialog.onclose=()=>resolve(dialog.returnValue==='login'?{email:form.elements.email.value,password:form.elements.password.value}:null);
+   dialog.showModal();
+  });
+  if(!credentials)throw new Error('Inicio de sesión cancelado.');
+  const {data,error}=await client.auth.signInWithPassword(credentials);
+  dialog.querySelector('form').reset();
+  if(error)throw new Error('No se ha podido iniciar sesión: '+error.message);
+  session=data.session;
+ }
+ if(!session)throw new Error('Inicia sesión con tu cuenta K124 para sincronizar.');
+ return {apikey:SUPABASE_KEY,Authorization:'Bearer '+session.access_token};
+}
 async function loadCloudData(){
  try{
-  const response=await fetch(SUPABASE_URL+'/rest/v1/k124_datos?id=eq.historico_ventas&select=datos,updated_at',{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY}});
+  const response=await fetch(SUPABASE_URL+'/rest/v1/k124_datos?id=eq.historico_ventas&select=datos,updated_at',{headers:await cloudHeaders()});
   if(!response.ok)throw new Error('HTTP '+response.status);
   const rows=await response.json();
   if(!rows.length||!rows[0].datos)throw new Error('No se encontró el histórico en la nube.');
@@ -75,7 +98,7 @@ async function loadCloudData(){
   if(!document.getElementById('forecastPanel').hidden)renderForecast();
   document.getElementById('note').textContent='Histórico sincronizado desde la nube. Los dispositivos consultan los mismos datos.';
  }catch(error){
-  document.getElementById('note').textContent='No se ha podido actualizar desde la nube. Se muestran los últimos datos disponibles en este dispositivo.';
+  document.getElementById('note').textContent='Sin sincronizar: '+error.message+' Se muestran datos locales que pueden estar desactualizados.';
   console.error('K124 Supabase:',error);
  }
 }
@@ -310,7 +333,7 @@ function render(){const y=sel.value,prev=String(Number(y)-1),arr=values(y),vs=va
  const projected=elapsedEquivalentDays>0?(sum/elapsedEquivalentDays)*362:0;
  document.getElementById('projection').textContent=fmt2(projected)+' L';
  document.getElementById('projectionSub').textContent='Media de '+fmt2(sum/Math.max(elapsedEquivalentDays,1))+' L/día · '+fmt2(elapsedEquivalentDays)+' días equivalentes';
- const ve=document.getElementById('variation');ve.textContent=d===null?'—':(d>0?'+':'')+fmt2(d)+' %';ve.className='big '+(d===null?'':d>=0?'positive':'negative');document.getElementById('variationSub').textContent=comparisonNote;document.getElementById('tableYear').textContent=y;const max=Math.max(...vs,1);document.getElementById('rows').innerHTML=MONTHS.map((m,i)=>{let v=arr[i];return '<tr><td class="month">'+m+'</td><td>'+(v===null?'—':fmt2(v)+' L')+'</td><td style="width:36%">'+(v===null?'—':'<div class="bar"><i style="width:'+Math.max(1,v/max*100)+'%"></i></div>')+'</td></tr>'}).join('');drawBars('monthly',MONTHS,arr);drawLine();renderCompare();const note=document.getElementById('note');note.textContent=(y==='2026'?'El dato de noviembre figura como 4.417 litros en el Excel original; diciembre aún no tiene dato. ':'')+'Datos incorporados desde el Excel original. Esta aplicación es únicamente de consulta; no permite editar las ventas.'}
+ const ve=document.getElementById('variation');ve.textContent=d===null?'—':(d>0?'+':'')+fmt2(d)+' %';ve.className='big '+(d===null?'':d>=0?'positive':'negative');document.getElementById('variationSub').textContent=comparisonNote;document.getElementById('tableYear').textContent=y;const max=Math.max(...vs,1);document.getElementById('rows').innerHTML=MONTHS.map((m,i)=>{let v=arr[i];return '<tr><td class="month">'+m+'</td><td>'+(v===null?'—':fmt2(v)+' L')+'</td><td style="width:36%">'+(v===null?'—':'<div class="bar"><i style="width:'+Math.max(1,v/max*100)+'%"></i></div>')+'</td></tr>'}).join('');drawBars('monthly',MONTHS,arr);drawLine();renderCompare();const note=document.getElementById('note');}
 
 
 const monthFromDate=d=>{const x=new Date(d+'T12:00:00');return {year:String(x.getFullYear()),month:MONTHS[x.getMonth()]}};
@@ -318,7 +341,7 @@ function updateManualCurrent(){const d=document.getElementById('manualDate').val
 document.getElementById('manualDate').addEventListener('change',updateManualCurrent);
 document.getElementById('manualBtn').addEventListener('click',()=>{
  const p=document.getElementById('manualPanel');p.hidden=!p.hidden;
- if(!p.hidden){const today=new Date();document.getElementById('manualDate').value=[today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');document.getElementById('manualLiters').value='';document.getElementById('manualStatus').textContent='';updateManualCurrent();}
+ if(!p.hidden){const today=new Date();today.setDate(today.getDate()-1);document.getElementById('manualDate').value=[today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');document.getElementById('manualLiters').value='';document.getElementById('manualStatus').textContent='';updateManualCurrent();}
 });
 document.getElementById('closeManual').addEventListener('click',()=>document.getElementById('manualPanel').hidden=true);
 document.getElementById('saveManual').addEventListener('click',async()=>{
@@ -329,7 +352,8 @@ document.getElementById('saveManual').addEventListener('click',async()=>{
  btn.disabled=true;status.textContent='Guardando…';
  try{
   const {year,month}=monthFromDate(date);
-  const latest=await fetch(SUPABASE_URL+'/rest/v1/k124_datos?id=eq.historico_ventas&select=datos',{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY}});
+  const authHeaders=await cloudHeaders(true);
+  const latest=await fetch(SUPABASE_URL+'/rest/v1/k124_datos?id=eq.historico_ventas&select=datos',{headers:authHeaders});
   if(!latest.ok)throw new Error('No se han podido consultar los datos actuales (HTTP '+latest.status+').');
   const rows=await latest.json();
   if(!rows.length||!rows[0].datos)throw new Error('No se ha encontrado el histórico en la nube.');
@@ -339,9 +363,11 @@ document.getElementById('saveManual').addEventListener('click',async()=>{
   if(!updated._updatedDates)updated._updatedDates={};
   if(!updated._updatedDates[year])updated._updatedDates[year]={};
   updated._updatedDates[year][month]=date;
-  const response=await fetch(SUPABASE_URL+'/rest/v1/k124_datos?id=eq.historico_ventas',{method:'PATCH',headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify({datos:updated,updated_at:new Date().toISOString()})});
+  const response=await fetch(SUPABASE_URL+'/rest/v1/k124_datos?id=eq.historico_ventas',{method:'PATCH',headers:{...authHeaders,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify({datos:updated,updated_at:new Date().toISOString()})});
   if(!response.ok)throw new Error('No se ha podido guardar en la nube (HTTP '+response.status+').');
-  DATA=updated;localStorage.setItem('k124_historico_data',JSON.stringify(DATA));
+  const savedRows=await response.json();
+  if(savedRows.length!==1||savedRows[0].datos?.[year]?.[month]!==updated[year][month]||savedRows[0].datos?._updatedDates?.[year]?.[month]!==date)throw new Error('La nube no ha confirmado el guardado. No se han actualizado los gráficos.');
+  DATA=savedRows[0].datos;localStorage.setItem('k124_historico_data',JSON.stringify(DATA));
   refreshYearOptions(year);fillCompareOptions();fillMonthCompareOptions();render();if(!document.getElementById('forecastPanel').hidden)renderForecast();
   status.textContent='Guardado y sincronizado: '+month+' '+year+'.';
   document.getElementById('note').textContent='Última actualización: '+month+' '+year+' · '+fmt2(DATA[year][month])+' L. Sincronizado desde la nube.';
@@ -350,5 +376,5 @@ document.getElementById('saveManual').addEventListener('click',async()=>{
  finally{btn.disabled=false;}
 });
 
-sel.addEventListener('change',render);window.addEventListener('resize',render);loadCloudData().then(render);
+sel.addEventListener('change',render);window.addEventListener('resize',render);render();loadCloudData().then(()=>{const message=document.getElementById('note').textContent;render();document.getElementById('note').textContent=message;});
 </script></body></html>
