@@ -75,13 +75,45 @@ async function cloudHeaders(interactive=false){
  if(!session)throw new Error('Inicia sesión con tu cuenta K124 para sincronizar.');
  return {apikey:SUPABASE_KEY,Authorization:'Bearer '+session.access_token};
 }
+// Desde diciembre de 2026, incorporar partes posteriores al cierre manual.
+async function mergeDailyParts(base,headers){
+ const response=await fetch(SUPABASE_URL+'/rest/v1/k124_datos?id=eq.principal&select=datos',{headers,cache:'no-store'});
+ if(!response.ok)throw new Error('No se pudieron consultar los partes diarios.');
+ const rows=await response.json();
+ if(rows.length!==1||!rows[0].datos)throw new Error('No se encontraron los partes diarios.');
+ const raw=rows[0].datos;
+ const decode=v=>typeof v==='string'?JSON.parse(v):v||{};
+ const history=decode(raw.k124_historial_sondas_v2),corr=decode(raw.k124_correcciones_diarias_v1);
+ const result=JSON.parse(JSON.stringify(base)),groups={};
+ for(const [date,v] of Object.entries(history)){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<'2026-12-01'||!v||typeof v!=='object')continue;
+  const c=corr[date],total=typeof c==='number'?c:['e','e10','g95','g98'].reduce((sum,k)=>sum+Number((c&&typeof c==='object'?c[k]:undefined)??v[k]??0),0);
+  if(!Number.isFinite(total))continue;
+  (groups[date.slice(0,7)]??=[]).push({date,total});
+ }
+ result._updatedDates??={};
+ for(const [key,days] of Object.entries(groups)){
+  const year=key.slice(0,4),month=MONTHS[Number(key.slice(5,7))-1];
+  if(!month)continue;
+  result[year]??=Object.fromEntries(MONTHS.map(m=>[m,null]));
+  result._updatedDates[year]??={};
+  const cutoff=base._updatedDates?.[year]?.[month];
+  const manual=base[year]?.[month];
+  if(manual!=null&&!cutoff)continue;
+  const added=days.filter(d=>manual==null||d.date>cutoff);
+  if(!added.length)continue;
+  result[year][month]=Math.round(((manual??0)+added.reduce((sum,d)=>sum+d.total,0))*100)/100;
+  result._updatedDates[year][month]=added.map(d=>d.date).sort().at(-1);
+ }
+ return result;
+}
 async function loadCloudData(){
  try{
   const response=await fetch(SUPABASE_URL+'/rest/v1/k124_datos?id=eq.historico_ventas&select=datos,updated_at',{headers:await cloudHeaders()});
   if(!response.ok)throw new Error('HTTP '+response.status);
   const rows=await response.json();
   if(!rows.length||!rows[0].datos)throw new Error('No se encontró el histórico en la nube.');
-  DATA=rows[0].datos;
+  DATA=await mergeDailyParts(rows[0].datos,await cloudHeaders());
   const cloudUpdated=rows[0].updated_at;
   if(cloudUpdated){
    const stamp=new Date(cloudUpdated),yy=String(stamp.getFullYear()),mm=MONTHS[stamp.getMonth()];
@@ -96,7 +128,7 @@ async function loadCloudData(){
   fillCompareOptions();
   fillMonthCompareOptions();
   if(!document.getElementById('forecastPanel').hidden)renderForecast();
-  document.getElementById('note').textContent='Histórico sincronizado desde la nube. Los dispositivos consultan los mismos datos.';
+  document.getElementById('note').textContent='Histórico y partes diarios sincronizados desde la nube.';
  }catch(error){
   document.getElementById('note').textContent='Sin sincronizar: '+error.message+' Se muestran datos locales que pueden estar desactualizados.';
   console.error('K124 Supabase:',error);
@@ -367,7 +399,7 @@ document.getElementById('saveManual').addEventListener('click',async()=>{
   if(!response.ok)throw new Error('No se ha podido guardar en la nube (HTTP '+response.status+').');
   const savedRows=await response.json();
   if(savedRows.length!==1||savedRows[0].datos?.[year]?.[month]!==updated[year][month]||savedRows[0].datos?._updatedDates?.[year]?.[month]!==date)throw new Error('La nube no ha confirmado el guardado. No se han actualizado los gráficos.');
-  DATA=savedRows[0].datos;localStorage.setItem('k124_historico_data',JSON.stringify(DATA));
+  DATA=await mergeDailyParts(savedRows[0].datos,authHeaders);localStorage.setItem('k124_historico_data',JSON.stringify(DATA));
   refreshYearOptions(year);fillCompareOptions();fillMonthCompareOptions();render();if(!document.getElementById('forecastPanel').hidden)renderForecast();
   status.textContent='Guardado y sincronizado: '+month+' '+year+'.';
   document.getElementById('note').textContent='Última actualización: '+month+' '+year+' · '+fmt2(DATA[year][month])+' L. Sincronizado desde la nube.';
@@ -376,5 +408,8 @@ document.getElementById('saveManual').addEventListener('click',async()=>{
  finally{btn.disabled=false;}
 });
 
-sel.addEventListener('change',render);window.addEventListener('resize',render);render();loadCloudData().then(()=>{const message=document.getElementById('note').textContent;render();document.getElementById('note').textContent=message;});
+async function refreshCloud(){await loadCloudData();render();}
+sel.addEventListener('change',render);window.addEventListener('resize',render);render();refreshCloud();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&document.getElementById('manualPanel').hidden)refreshCloud();});
+setInterval(()=>{if(!document.hidden&&document.getElementById('manualPanel').hidden)refreshCloud();},60000);
 </script></body></html>
