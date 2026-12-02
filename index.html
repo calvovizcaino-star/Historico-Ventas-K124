@@ -319,6 +319,7 @@ function setView(view){
  document.getElementById('recordsPanel').hidden=!records;
  document.getElementById('pageHeading').textContent=comparison?'Comparador de años':months?'Comparativa por meses':forecast?'Previsiones 2027':records?'Récords históricos':'Histórico de ventas';
  document.getElementById('pageSub').textContent=comparison?'Compara litros y diferencias entre dos ejercicios':months?'Compara las ventas de cada mes entre distintos años':forecast?'Estimación por meses que se actualiza al guardar nuevas ventas':'';
+ if(comparison)renderCompare();
  if(months)renderMonthCompare();
  if(forecast)renderForecast();
  if(records)renderRecords();
@@ -400,7 +401,7 @@ document.getElementById('saveManual').addEventListener('click',async()=>{
   const savedRows=await response.json();
   if(savedRows.length!==1||savedRows[0].datos?.[year]?.[month]!==updated[year][month]||savedRows[0].datos?._updatedDates?.[year]?.[month]!==date)throw new Error('La nube no ha confirmado el guardado. No se han actualizado los gráficos.');
   DATA=await mergeDailyParts(savedRows[0].datos,authHeaders);localStorage.setItem('k124_historico_data',JSON.stringify(DATA));
-  refreshYearOptions(year);fillCompareOptions();fillMonthCompareOptions();render();if(!document.getElementById('forecastPanel').hidden)renderForecast();
+  refreshYearOptions(year);fillCompareOptions();fillMonthCompareOptions();renderAllViews();
   status.textContent='Guardado y sincronizado: '+month+' '+year+'.';
   document.getElementById('note').textContent='Última actualización: '+month+' '+year+' · '+fmt2(DATA[year][month])+' L. Sincronizado desde la nube.';
   alert('Ventas de '+month+' '+year+' actualizadas correctamente.');
@@ -408,7 +409,8 @@ document.getElementById('saveManual').addEventListener('click',async()=>{
  finally{btn.disabled=false;}
 });
 
-async function refreshCloud(){await loadCloudData();render();}
+function renderAllViews(){render();renderCompare();renderMonthCompare();renderRecords();renderForecast();}
+async function refreshCloud(){await loadCloudData();renderAllViews();}
 sel.addEventListener('change',render);window.addEventListener('resize',render);render();refreshCloud();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&document.getElementById('manualPanel').hidden)refreshCloud();});
 setInterval(()=>{if(!document.hidden&&document.getElementById('manualPanel').hidden)refreshCloud();},60000);
