@@ -113,7 +113,8 @@ async function loadCloudData(interactive=false){
   if(!response.ok)throw new Error('HTTP '+response.status);
   const rows=await response.json();
   if(!rows.length||!rows[0].datos)throw new Error('No se encontró el histórico en la nube.');
-  DATA=await mergeDailyParts(rows[0].datos,await cloudHeaders());
+  DATA=rows[0].datos;
+  try{DATA=await mergeDailyParts(DATA,await cloudHeaders());}catch(e){console.warn('Partes no disponibles:',e);}
   const cloudUpdated=rows[0].updated_at;
   if(cloudUpdated){
    const stamp=new Date(cloudUpdated),yy=String(stamp.getFullYear()),mm=MONTHS[stamp.getMonth()];
@@ -128,9 +129,9 @@ async function loadCloudData(interactive=false){
   fillCompareOptions();
   fillMonthCompareOptions();
   if(!document.getElementById('forecastPanel').hidden)renderForecast();
-  document.getElementById('note').textContent='Histórico y partes diarios sincronizados desde la nube.';
+  document.getElementById('note').textContent='Histórico consultado desde la nube.';document.getElementById('syncFuel').textContent='Nube conectada · actualizar';
  }catch(error){
-  document.getElementById('note').textContent='Sin sincronizar: '+error.message+' Se muestran datos locales que pueden estar desactualizados.';
+  document.getElementById('note').textContent='Sin sincronizar: '+error.message+' Se muestran datos locales que pueden estar desactualizados.';document.getElementById('syncFuel').textContent='Sin sincronizar · pulsa para conectar';
   console.error('K124 Supabase:',error);
  }
 }
@@ -386,7 +387,7 @@ document.getElementById('saveManual').addEventListener('click',async()=>{
  try{
   const {year,month}=monthFromDate(date);
   const authHeaders=await cloudHeaders(true);
-  const latest=await fetch(SUPABASE_URL+'/rest/v1/k124_datos?id=eq.historico_ventas&select=datos',{headers:authHeaders});
+  const latest=await fetch(SUPABASE_URL+'/rest/v1/k124_datos?id=eq.historico_ventas&select=datos,updated_at',{headers:authHeaders,cache:'no-store'});
   if(!latest.ok)throw new Error('No se han podido consultar los datos actuales (HTTP '+latest.status+').');
   const rows=await latest.json();
   if(!rows.length||!rows[0].datos)throw new Error('No se ha encontrado el histórico en la nube.');
@@ -396,11 +397,11 @@ document.getElementById('saveManual').addEventListener('click',async()=>{
   if(!updated._updatedDates)updated._updatedDates={};
   if(!updated._updatedDates[year])updated._updatedDates[year]={};
   updated._updatedDates[year][month]=date;
-  const response=await fetch(SUPABASE_URL+'/rest/v1/k124_datos?id=eq.historico_ventas',{method:'PATCH',headers:{...authHeaders,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify({datos:updated,updated_at:new Date().toISOString()})});
+  const response=await fetch(SUPABASE_URL+'/rest/v1/k124_datos?id=eq.historico_ventas&updated_at=eq.'+encodeURIComponent(rows[0].updated_at),{method:'PATCH',headers:{...authHeaders,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify({datos:updated,updated_at:new Date().toISOString()})});
   if(!response.ok)throw new Error('No se ha podido guardar en la nube (HTTP '+response.status+').');
   const savedRows=await response.json();
   if(savedRows.length!==1||savedRows[0].datos?.[year]?.[month]!==updated[year][month]||savedRows[0].datos?._updatedDates?.[year]?.[month]!==date)throw new Error('La nube no ha confirmado el guardado. No se han actualizado los gráficos.');
-  DATA=await mergeDailyParts(savedRows[0].datos,authHeaders);localStorage.setItem('k124_historico_data',JSON.stringify(DATA));
+  DATA=savedRows[0].datos;try{DATA=await mergeDailyParts(DATA,authHeaders);}catch(e){console.warn(e);}localStorage.setItem('k124_historico_data',JSON.stringify(DATA));
   refreshYearOptions(year);fillCompareOptions();fillMonthCompareOptions();renderAllViews();
   status.textContent='Guardado y sincronizado: '+month+' '+year+'.';
   document.getElementById('note').textContent='Última actualización: '+month+' '+year+' · '+fmt2(DATA[year][month])+' L. Sincronizado desde la nube.';
