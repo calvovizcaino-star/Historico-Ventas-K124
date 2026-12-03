@@ -97,7 +97,7 @@ async function mergeDailyParts(base,headers){
   if(!month)continue;
   result[year]??=Object.fromEntries(MONTHS.map(m=>[m,null]));
   result._updatedDates[year]??={};
-  const cutoff=base._updatedDates?.[year]?.[month];
+  const cutoff=base._manualThrough?.[year]?.[month]??base._updatedDates?.[year]?.[month];
   const manual=base[year]?.[month];
   if(manual!=null&&!cutoff)continue;
   const added=days.filter(d=>manual==null||d.date>cutoff);
@@ -114,7 +114,7 @@ async function loadCloudData(interactive=false){
   const rows=await response.json();
   if(!rows.length||!rows[0].datos)throw new Error('No se encontró el histórico en la nube.');
   DATA=rows[0].datos;
-  try{DATA=await mergeDailyParts(DATA,await cloudHeaders());}catch(e){console.warn('Partes no disponibles:',e);}
+  let partsError=null;try{DATA=await mergeDailyParts(DATA,await cloudHeaders());}catch(e){partsError=e;console.warn('Partes no disponibles:',e);}
   const cloudUpdated=rows[0].updated_at;
   if(cloudUpdated){
    const stamp=new Date(cloudUpdated),yy=String(stamp.getFullYear()),mm=MONTHS[stamp.getMonth()];
@@ -125,11 +125,11 @@ async function loadCloudData(interactive=false){
    }
   }
   localStorage.setItem('k124_historico_data',JSON.stringify(DATA));
-  refreshYearOptions('2026');
+  refreshYearOptions(sel.value);
   fillCompareOptions();
   fillMonthCompareOptions();
   if(!document.getElementById('forecastPanel').hidden)renderForecast();
-  document.getElementById('note').textContent='Histórico consultado desde la nube.';document.getElementById('syncFuel').textContent='Nube conectada · actualizar';
+  document.getElementById('note').textContent='Histórico consultado desde la nube.';document.getElementById('syncFuel').textContent=partsError?'Histórico conectado · partes pendientes · actualizar':'Nube y partes conectados · actualizar';
  }catch(error){
   document.getElementById('note').textContent='Sin sincronizar: '+error.message+' Se muestran datos locales que pueden estar desactualizados.';document.getElementById('syncFuel').textContent='Sin sincronizar · pulsa para conectar';
   console.error('K124 Supabase:',error);
@@ -313,7 +313,7 @@ function renderRecords(){
 }
 function setView(view){
  const comparison=view==='compare',records=view==='records',months=view==='months',forecast=view==='forecast';
- document.querySelectorAll('.home-only').forEach(el=>el.hidden=comparison||records||months||forecast);
+ document.querySelectorAll('.home-only').forEach(el=>el.hidden=el.id==='manualPanel'||comparison||records||months||forecast);
  document.getElementById('comparePanel').hidden=!comparison;
  document.getElementById('monthsPanel').hidden=!months;
  document.getElementById('forecastPanel').hidden=!forecast;
@@ -397,6 +397,7 @@ document.getElementById('saveManual').addEventListener('click',async()=>{
   if(!updated._updatedDates)updated._updatedDates={};
   if(!updated._updatedDates[year])updated._updatedDates[year]={};
   updated._updatedDates[year][month]=date;
+  updated._manualThrough??={};updated._manualThrough[year]??={};updated._manualThrough[year][month]=date;
   const response=await fetch(SUPABASE_URL+'/rest/v1/k124_datos?id=eq.historico_ventas&updated_at=eq.'+encodeURIComponent(rows[0].updated_at),{method:'PATCH',headers:{...authHeaders,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify({datos:updated,updated_at:new Date().toISOString()})});
   if(!response.ok)throw new Error('No se ha podido guardar en la nube (HTTP '+response.status+').');
   const savedRows=await response.json();
@@ -411,9 +412,9 @@ document.getElementById('saveManual').addEventListener('click',async()=>{
 });
 
 function renderAllViews(){render();renderCompare();renderMonthCompare();renderRecords();renderForecast();}
-async function refreshCloud(interactive=false){if(refreshBusy)return;refreshBusy=true;try{await loadCloudData(interactive);renderAllViews();}finally{refreshBusy=false;}}
+async function refreshCloud(interactive=false){if(refreshBusy||document.getElementById('saveManual').disabled)return;refreshBusy=true;try{await loadCloudData(interactive);renderAllViews();}finally{refreshBusy=false;}}
 sel.addEventListener('change',render);window.addEventListener('resize',render);render();refreshCloud(true);
 document.getElementById('syncFuel').onclick=()=>refreshCloud(true);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&document.getElementById('manualPanel').hidden)refreshCloud();});
-setInterval(()=>{if(!document.hidden&&document.getElementById('manualPanel').hidden)refreshCloud();},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!document.getElementById('saveManual').disabled)refreshCloud();});
+setInterval(()=>{if(!document.hidden&&!document.getElementById('saveManual').disabled)refreshCloud();},60000);
 </script></body></html>
